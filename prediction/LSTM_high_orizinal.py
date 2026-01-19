@@ -298,7 +298,7 @@ X_test_scaled = scaler.transform(X_test)
 
 print(f"\n🔄 時系列データ作成中（過去3ポイントの系列、ゼロパディング）...")
 
-def create_sequence_data(X_scaled, y_encoded, df_enhanced, sequence_length=3):
+def create_sequence_data(X_scaled, y_encoded, df_enhanced, sequence_length=4):
     """
     過去nポイント分の系列データを作成
 
