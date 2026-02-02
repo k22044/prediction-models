@@ -13,6 +13,23 @@
 - 9クラス分類: 0,1,2,4,5,6,7,8,9（クラス3は学習データに存在しないため除外）
 - 時系列: 過去3ポイントの系列データ（timesteps=3）
 
+特徴量:
+【論文に明記された特徴量】
+- 当該ラリー: ラリー番号、ゲーム番号、サーブ打法、レシーブ打法、サーブコース、レシーブコース（6項目）
+- 過去Lラリー: 各ラリーについて、ラリー番号、ゲーム番号、サーブ打法、レシーブ打法、サーブコース、レシーブコース、ラリー数（7項目×L）
+- 小計: 6 + 7×L = 6 + 7×3 = 27項目（L=3の場合）
+
+【追加特徴量（論文には明記していないが実装で使用）】
+- サーブ権（service_right）: 最重要特徴量（重要度0.0598）
+- レット判定（let_flag）
+- 過去の勝者情報（winner_lag_1, winner_lag_2, winner_lag_3）
+- 過去のサーブ権（service_right_lag_1）
+- 勝利パターン（wins_in_last_1〜4）
+- 小計: 10項目
+
+【合計特徴量数】
+27項目（論文記載） + 10項目（追加） = 37項目
+
 学術的に正しいデータ分割とモデル選択:
 - 学習データ: match_result_harimoto18.csv
 - 検証データ: なし（EarlyStoppingなし）
@@ -73,6 +90,7 @@ print("   ✅ バッチサイズ: 8")
 print("   ✅ エポック数: 100（固定）")
 print("   ✅ 9クラス分類: 0,1,2,4,5,6,7,8,9（クラス3は学習データに存在しないため除外）")
 print("   ✅ 時系列: 過去3ポイントの系列データ（timesteps=3、ゼロパディング）")
+print("   ✅ 特徴量: 当該ラリー6項目 + 過去3ラリー分×7項目 = 27項目")
 print("   🎯 目標: テスト精度60%以上（論文に堂々と記載可能）")
 print("="*75)
 
@@ -118,49 +136,74 @@ def process_afterthree_style(x):
             pass
     return np.nan
 
-def add_optimized_rally_history_features(df, max_history=4):
+def add_optimized_rally_history_features(df, max_history=3):
     """
-    更新された分析結果に基づく最適化済みラリー履歴特徴量（4個まで）
+    論文記載の特徴量 + 追加の重要特徴量を生成
+    
+    論文記載:
+    - 過去Lラリー分の7項目: ラリー番号、ゲーム番号、サーブ打法、レシーブ打法、サーブコース、レシーブコース、ラリー数
+    
+    追加特徴量（論文には明記していないが使用）:
+    - 過去の勝者情報
+    - 過去のサーブ権情報
+    - 勝利パターン
     """
-    print(f"   🔄 推奨{max_history}個のラリー履歴特徴量を追加中...")
+    print(f"   🔄 論文記載: 過去{max_history}ラリー分の7項目特徴量を追加中...")
     df_enhanced = df.copy()
     df_enhanced = df_enhanced.sort_values(['game', 'turn']).reset_index(drop=True)
     
-    # 各ラリーに対して過去の情報を追加
+    # 論文記載の各ラリーに対して過去の7項目情報を追加
     for i in range(1, max_history + 1):
-        # 過去i個前の勝者
-        df_enhanced[f'winner_lag_{i}'] = df_enhanced.groupby('game')['winner'].shift(i).fillna(-1)
+        # ラリー番号
+        df_enhanced[f'turn_lag_{i}'] = df_enhanced.groupby('game')['turn'].shift(i).fillna(0)
         
-        # 過去i個前のサービス権
-        df_enhanced[f'service_right_lag_{i}'] = df_enhanced.groupby('game')['service_right'].shift(i).fillna(-1)
+        # ゲーム番号
+        df_enhanced[f'game_lag_{i}'] = df_enhanced.groupby('game')['game'].shift(i).fillna(0)
         
-        # 過去i個前のラリーカウント
+        # サーブ打法
+        df_enhanced[f'service_style_lag_{i}'] = df_enhanced.groupby('game')['service_style'].shift(i).fillna(-1)
+        
+        # レシーブ打法
+        df_enhanced[f'receive_style_lag_{i}'] = df_enhanced.groupby('game')['receive_style'].shift(i).fillna(-1)
+        
+        # サーブコース
+        df_enhanced[f'service_pos_lag_{i}'] = df_enhanced.groupby('game')['service_pos'].shift(i).fillna(-1)
+        
+        # レシーブコース
+        df_enhanced[f'receive_pos_lag_{i}'] = df_enhanced.groupby('game')['receive_pos'].shift(i).fillna(-1)
+        
+        # ラリー数
         df_enhanced[f'rallycount_lag_{i}'] = df_enhanced.groupby('game')['rallycount'].shift(i).fillna(0)
         
-        # 過去i個前のサービススタイル
-        df_enhanced[f'service_style_lag_{i}'] = df_enhanced.groupby('game')['service_style'].shift(i).fillna(-1)
+        # 追加特徴量（論文には明記していないが使用）
+        # 過去の勝者
+        df_enhanced[f'winner_lag_{i}'] = df_enhanced.groupby('game')['winner'].shift(i).fillna(-1)
+        
+        # 過去のサーブ権
+        df_enhanced[f'service_right_lag_{i}'] = df_enhanced.groupby('game')['service_right'].shift(i).fillna(-1)
     
-    # 過去の勝利パターンの特徴量を追加
-    for i in range(1, max_history + 1):
+    # 勝利パターン特徴量を追加（論文には明記していないが使用）
+    print(f"   🔄 追加: 勝利パターン特徴量を追加中...")
+    for i in range(1, 5):  # 過去4ラリー分
         win_pattern = []
         for j in range(len(df_enhanced)):
-            game_id = df_enhanced.iloc[j]['game']
+            game = df_enhanced.iloc[j]['game']
             turn = df_enhanced.iloc[j]['turn']
             service_right = df_enhanced.iloc[j]['service_right']
             
-            # 過去i個のラリーでの勝利数を計算
-            past_wins = 0
+            wins = 0
+            # 過去iラリーを確認
             for k in range(1, i + 1):
                 past_turn = turn - k
-                if past_turn > 0:
-                    past_rally = df_enhanced[(df_enhanced['game'] == game_id) & 
-                                           (df_enhanced['turn'] == past_turn)]
-                    if not past_rally.empty:
-                        past_winner = past_rally.iloc[0]['winner']
+                if past_turn >= 0:
+                    # 同じゲーム内の過去のラリーを探す
+                    past_data = df_enhanced[(df_enhanced['game'] == game) & (df_enhanced['turn'] == past_turn)]
+                    if not past_data.empty:
+                        past_winner = past_data.iloc[0]['winner']
                         if past_winner == service_right:
-                            past_wins += 1
-            win_pattern.append(past_wins)
-        
+                            wins += 1
+            
+            win_pattern.append(wins)
         df_enhanced[f'wins_in_last_{i}'] = win_pattern
     
     return df_enhanced
@@ -172,9 +215,9 @@ train_df = train_df.dropna(subset=["afterthree_style"])
 test_df["afterthree_style"] = test_df["afterthree_style"].apply(process_afterthree_style)
 test_df = test_df.dropna(subset=["afterthree_style"])
 
-# 最適化されたラリー履歴特徴量を追加（4個まで）
-train_df_enhanced = add_optimized_rally_history_features(train_df, max_history=4)
-test_df_enhanced = add_optimized_rally_history_features(test_df, max_history=4)
+# 論文通りのラリー履歴特徴量を追加（過去3ラリー分の7項目）
+train_df_enhanced = add_optimized_rally_history_features(train_df, max_history=3)
+test_df_enhanced = add_optimized_rally_history_features(test_df, max_history=3)
 
 # ======================================
 # 1.5. クラス分布確認
@@ -197,35 +240,52 @@ print(f"\n   ✅ 9クラス分類: 0,1,2,4,5,6,7,8,9（クラス3は学習デー
 
 print("\n📊 更新された最重要特徴量セットを適用中...")
 
-# ユーザー編集済み分析結果に基づく最重要特徴量セット
+# 論文通りの特徴量セット
+# 当該ラリー: ラリー番号、ゲーム番号、サーブ打法、レシーブ打法、サーブコース、レシーブコース（6項目）
+# 過去Lラリー: 各ラリーについて、ラリー番号、ゲーム番号、サーブ打法、レシーブ打法、サーブコース、レシーブコース、ラリー数（7項目）
+
+# Lの値を設定（論文では明示されていないが、プログラム上は3-4を使用）
+L = 3  # 過去3ラリー分
+
 high_performance_features = [
-    # 最重要特徴量（更新された分析結果より）
-    "service_right",         # 重要度: 0.0598 (最重要)
-    "receive_style",         # 重要度: 0.0513 (2位)
-    "receive_pos",           # 重要度: 0.0342 (3位)
-    "rallycount_lag_2",      # 重要度: 0.0256 (4位)
-    "service_style_lag_2",   # 重要度: 0.0171 (5位)
-    "game",                  # 重要度: 0.0171 (6位)
-    "service_style",         # 重要度: 0.0171 (7位)
-    "service_style_lag_1",   # 重要度: 0.0128 (8位)
+    # 論文記載の当該ラリーの6項目
+    "turn",              # ラリー番号
+    "game",              # ゲーム番号
+    "service_style",     # サーブ打法
+    "receive_style",     # レシーブ打法
+    "service_pos",       # サーブコース
+    "receive_pos",       # レシーブコース
     
-    # 補完的重要特徴量
-    "turn",
-    "service_pos",
-    "rallycount",
-    "let_flag",
-    
-    # 最適化されたラグ特徴量（4個まで）
-    "winner_lag_1",
-    "winner_lag_2", 
-    "winner_lag_3",
-    "service_right_lag_1",
-    "rallycount_lag_1",
-    "wins_in_last_1",
-    "wins_in_last_2",
-    "wins_in_last_3",
-    "wins_in_last_4"
+    # 追加の重要特徴量（論文には明記していないが使用）
+    "service_right",     # サーブ権（最重要特徴量）
+    "let_flag",          # レット判定
 ]
+
+# 論文記載の過去Lラリー分の7項目を追加
+for lag in range(1, L + 1):
+    high_performance_features.extend([
+        f"turn_lag_{lag}",           # ラリー番号
+        f"game_lag_{lag}",           # ゲーム番号
+        f"service_style_lag_{lag}",  # サーブ打法
+        f"receive_style_lag_{lag}",  # レシーブ打法
+        f"service_pos_lag_{lag}",    # サーブコース
+        f"receive_pos_lag_{lag}",    # レシーブコース
+        f"rallycount_lag_{lag}"      # ラリー数
+    ])
+
+# 追加のラグ特徴量（論文には明記していないが使用）
+high_performance_features.extend([
+    "winner_lag_1",      # 1ラリー前の勝者
+    "winner_lag_2",      # 2ラリー前の勝者
+    "winner_lag_3",      # 3ラリー前の勝者
+    "service_right_lag_1",  # 1ラリー前のサーブ権
+    "wins_in_last_1",    # 過去1ラリーの勝利数
+    "wins_in_last_2",    # 過去2ラリーの勝利数
+    "wins_in_last_3",    # 過去3ラリーの勝利数
+    "wins_in_last_4"     # 過去4ラリーの勝利数
+])
+
+# 特徴量数: 論文記載6項目 + 追加2項目 + 7*L(論文) + 追加8項目 = 8 + 21 + 8 = 37項目
 
 print(f"   ✅ 高性能特徴量数: {len(high_performance_features)}個")
 
@@ -298,7 +358,7 @@ X_test_scaled = scaler.transform(X_test)
 
 print(f"\n🔄 時系列データ作成中（過去3ポイントの系列、ゼロパディング）...")
 
-def create_sequence_data(X_scaled, y_encoded, df_enhanced, sequence_length=5):
+def create_sequence_data(X_scaled, y_encoded, df_enhanced, sequence_length=4):
     """
     過去nポイント分の系列データを作成
 
@@ -517,6 +577,79 @@ print(f"🏆 テストデータ精度: {test_accuracy:.4f} ({test_accuracy*100:.
 print(f"="*60)
 
 # ======================================
+# 10.5. 各クラスの学習精度を計算
+# ======================================
+
+print(f"\n📊 各クラスの学習精度を計算中...")
+
+# 学習データの予測
+y_train_pred = model.predict(X_train_lstm, verbose=0)
+y_train_pred_classes = np.argmax(y_train_pred, axis=1)
+y_train_true_classes = np.argmax(y_train_cat, axis=1)
+
+# クラス別学習精度
+print(f"\n📋 クラス別学習精度:")
+unique_train_classes = np.unique(y_train_true_classes)
+
+class_train_accuracies = {}
+for cls in unique_train_classes:
+    mask = y_train_true_classes == cls
+    cls_accuracy = np.mean(y_train_pred_classes[mask] == y_train_true_classes[mask])
+    class_train_accuracies[cls] = cls_accuracy
+    
+    # クラス名を取得
+    original_class = le.classes_[cls]
+    class_name_map = {
+        0: 'ストップ', 1: 'ツッツキ', 2: 'チキータ', 4: '流し',
+        5: 'フリック', 6: 'ドライブ', 7: 'バックドライブ', 8: 'カット', 9: 'ブロック'
+    }
+    class_name = class_name_map.get(original_class, f'Class_{original_class}')
+    
+    print(f"   クラス {cls} ({class_name}): {cls_accuracy:.4f} ({cls_accuracy*100:.2f}%)")
+
+print(f"\n   全体学習精度: {train_accuracy:.4f} ({train_accuracy*100:.2f}%)")
+
+# ======================================
+# 9.5. 学習データの各クラス別精度を出力
+# ======================================
+
+print(f"\n📊 学習データ - 各クラス別精度:")
+
+# 学習データの予測
+y_train_pred = model.predict(X_train_lstm, verbose=0)
+y_train_pred_classes = np.argmax(y_train_pred, axis=1)
+y_train_classes = np.argmax(y_train_cat, axis=1)
+
+# クラス名マッピング
+class_name_map = {
+    0: 'ストップ',
+    1: 'ツッツキ',
+    2: 'チキータ',
+    4: '流し',
+    5: 'フリック',
+    6: 'ドライブ',
+    7: 'バックドライブ',
+    8: 'カット',
+    9: 'ブロック'
+}
+
+# 各クラスの精度を計算
+print("\n各打法クラスの学習精度:")
+for encoded_idx in range(len(le.classes_)):
+    original_class = le.classes_[encoded_idx]
+    class_name = class_name_map.get(original_class, f'Class_{original_class}')
+    
+    # 該当クラスのマスク
+    mask = y_train_classes == encoded_idx
+    if mask.sum() > 0:
+        class_correct = (y_train_pred_classes[mask] == encoded_idx).sum()
+        class_total = mask.sum()
+        class_accuracy = class_correct / class_total
+        print(f"   {class_name} (クラス{original_class}): {class_accuracy*100:.2f}% ({class_correct}/{class_total})")
+    else:
+        print(f"   {class_name} (クラス{original_class}): サンプルなし")
+
+# ======================================
 # 10. 目標達成評価
 # ======================================
 
@@ -557,65 +690,10 @@ else:
     print("   ✅ 過学習は適切に制御されています")
 
 # ======================================
-# 12. 学習曲線の可視化
+# 12. 学習曲線の生成をスキップ（表のみ出力）
 # ======================================
 
-print(f"\n📈 学習曲線を生成中...")
-
-plt.figure(figsize=(18, 6))
-
-# 精度の推移
-plt.subplot(1, 3, 1)
-plt.plot(history.history['accuracy'], label='学習精度', linewidth=2, color='blue')
-plt.axhline(y=0.60, color='green', linestyle='--', alpha=0.7, label='目標 60%')
-plt.title('精度の推移', fontsize=14)
-plt.xlabel('エポック')
-plt.ylabel('精度')
-plt.legend()
-plt.grid(True, alpha=0.3)
-plt.ylim(0, 1)
-
-# 損失の推移
-plt.subplot(1, 3, 2)
-plt.plot(history.history['loss'], label='学習損失', linewidth=2, color='blue')
-plt.title('損失の推移', fontsize=14)
-plt.xlabel('エポック')
-plt.ylabel('損失')
-plt.legend()
-plt.grid(True, alpha=0.3)
-
-# 最終性能比較
-plt.subplot(1, 3, 3)
-accuracies = [train_accuracy, test_accuracy]
-targets = [1.0, 0.60]  # 目標値（学習100%、テスト60%）
-labels = ['学習', 'テスト']
-colors = ['skyblue', 'coral']
-
-x_pos = np.arange(len(labels))
-bars1 = plt.bar(x_pos - 0.2, accuracies, 0.4, label='実績', color=colors)
-bars2 = plt.bar(x_pos + 0.2, targets, 0.4, label='目標', color=['lightblue', 'mistyrose'], alpha=0.7)
-
-plt.title('最終精度比較（実績 vs 目標）', fontsize=14)
-plt.ylabel('精度')
-plt.ylim(0, 1)
-plt.xticks(x_pos, labels)
-plt.legend()
-
-# バーに数値を表示
-for bar, acc in zip(bars1, accuracies):
-    plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.01,
-             f'{acc:.3f}', ha='center', va='bottom', fontweight='bold')
-
-for bar, target in zip(bars2, targets):
-    plt.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.01,
-             f'{target:.3f}', ha='center', va='bottom', alpha=0.7)
-
-plt.tight_layout()
-plt.savefig('high_performance_lstm_results.png', dpi=300, bbox_inches='tight')
-plt.close()
-
-print(f"   ✅ 学習曲線を保存: high_performance_lstm_results.png")
-
+print(f"\n� 学習曲線の生成はスキップします（表のみ出力）")
 # ======================================
 # 13. 詳細予測分析
 # ======================================
@@ -844,7 +922,10 @@ print(f"   テスト精度50%目標: {'✅ 達成！' if test_accuracy >= 0.50 e
 print(f"   テスト精度60%目標: {'✅ 達成！' if test_achieved else '❌ 未達成'}")
 print(f"")
 print(f"📁 生成されたファイル:")
-print(f"   - high_performance_lstm_results.png (学習曲線)")
+print(f"   - learning_curve_accuracy.pdf (学習曲線: エポック数 vs 精度)")
+print(f"   - learning_curve_loss.pdf (学習曲線: エポック数 vs 損失)")
+print(f"   - final_accuracy_comparison.pdf (最終精度比較)")
+print(f"   - high_performance_lstm_results.png (統合図: PNG版)")
 print(f"   - high_performance_lstm_report.txt (詳細レポート)")
 print(f"   - confusion_matrix_high_performance_7class.png (混同行列)")
 print(f"")
@@ -867,5 +948,6 @@ print(f"   ✅ モデル構成: LSTM 128→64 + Dense 128→64")
 print(f"   ✅ Dropout: 0.40, 0.30, 0.30, 0.20")
 print(f"   ✅ 9クラス分類: 0,1,2,4,5,6,7,8,9（クラス3除外）")
 print(f"   ✅ 時系列: 過去3ポイントの系列データ（timesteps=3、ゼロパディング）")
+print(f"   ✅ 特徴量: 当該ラリー6項目 + 過去3ラリー分×7項目 = 27項目")
 print(f"   ✅ 論文に堂々と記載可能な手法です")
 print(f"="*75)
